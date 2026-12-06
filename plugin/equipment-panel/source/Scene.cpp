@@ -178,54 +178,53 @@ namespace Scene
 
 	namespace
 	{
-		float FromHalf(std::uint16_t a_bits)
+		// Every vertex of a shape the renderer keeps a copy of, placed in the world; false for a shape without one,
+		// with the reason in a_why. Skyrim SE keeps and draws a position as three floats at the position's byte
+		// whatever the description's flags say: the renderer's input layout gives POSITION R32G32B32A32_FLOAT with no
+		// branch on VF_FULLPREC (BSGraphics_Renderer_CreateVertexInputLayout 0x140e4bf20 in 1.6.1170), a stream 100
+		// file stores floats with that flag off, and the engine packs an old (stream 83) file's NiTriShape the same
+		// way at load (0x140e50430: 16 bytes of position, three floats and a bitangent, no precision flag set). The
+		// flag and half float positions are Fallout 4's. This read used halves when the vertex size differed from
+		// CommonLib's GetSize, which counts a second UV set as 4 bytes where the engine packs 8, and none for land data
+		void ReadVertices(RE::NiAVObject& a_shape, const std::function<void(const RE::NiPoint3&)>& a_take, const char*& a_why, std::uint32_t& a_count)
 		{
-			const std::uint32_t sign = static_cast<std::uint32_t>(a_bits & 0x8000U) << 16;
-			const std::uint32_t exponent = (a_bits >> 10) & 0x1FU;
-			const std::uint32_t mantissa = a_bits & 0x3FFU;
-			if (exponent == 0) {
-				const float tiny = std::ldexp(static_cast<float>(mantissa), -24);
-				return sign ? -tiny : tiny;
-			}
-			const std::uint32_t bits = exponent == 31 ? sign | 0x7F800000U | (mantissa << 13) : sign | ((exponent + 112) << 23) | (mantissa << 13);
-			return std::bit_cast<float>(bits);
-		}
-
-		// every vertex of a shape the renderer keeps a copy of, placed in the world, false for a shape without one
-		bool EachVertex(RE::NiAVObject& a_shape, const std::function<void(const RE::NiPoint3&)>& a_take)
-		{
+			a_count = 0;
 			auto* shape = a_shape.AsTriShape();
-			// a dynamic shape (a face) keeps its moving positions apart from this copy, and a copy with no positions
-			// has nothing at the offset read below
-			auto* data = shape && !a_shape.AsDynamicTriShape() ? shape->GetGeometryRuntimeData().rendererData : nullptr;
-			if (!data || !data->rawVertexData || !data->vertexDesc.HasFlag(RE::BSGraphics::Vertex::VF_VERTEX)) {
-				return false;
+			if (!shape) {
+				a_why = "not a trishape";
+				return;
+			}
+			// a dynamic shape (a face) keeps its moving positions apart from this copy
+			if (a_shape.AsDynamicTriShape()) {
+				a_why = "dynamic";
+				return;
+			}
+			auto* data = shape->GetGeometryRuntimeData().rendererData;
+			if (!data || !data->rawVertexData) {
+				a_why = "no copy kept";
+				return;
+			}
+			// a copy with no positions (the engine's second stream holds them, flag 0x400) has nothing at the offset read below
+			if (!data->vertexDesc.HasFlag(RE::BSGraphics::Vertex::VF_VERTEX)) {
+				a_why = "no positions in the copy";
+				return;
 			}
 			const auto desc = data->vertexDesc;
-			// the size of a vertex in fours of bytes lies in the lowest bits of its description. CommonLib's GetSize
-			// counts a position as four floats always, a half precision one is four halves
+			// the size of a vertex in fours of bytes lies in the lowest bits of its description
 			const std::uint32_t stride = static_cast<std::uint32_t>(std::bit_cast<std::uint64_t>(desc) & 0xF) * 4;
 			const std::uint32_t at = desc.GetAttributeOffset(RE::BSGraphics::Vertex::VA_POSITION);
-			// the renderer's copy holds a position as four floats even where the file had no full precision flag
-			// (iron boots: stride 28, the flag off, floats), a stride that leaves room for four floats has them
-			const bool full = desc.HasFlag(RE::BSGraphics::Vertex::VF_FULLPREC) || stride == RE::BSGraphics::VertexDesc(desc).GetSize();
 			const std::uint32_t count = shape->GetTrishapeRuntimeData().vertexCount;
-			if (stride == 0 || count == 0) {
-				return false;
+			if (count == 0 || stride < at + 12) {
+				a_why = "an unreadable vertex size";
+				return;
 			}
 			for (std::uint32_t i = 0; i < count; ++i) {
 				const std::uint8_t* place = data->rawVertexData + static_cast<std::size_t>(i) * stride + at;
-				RE::NiPoint3 local;
-				if (full) {
-					const auto* floats = reinterpret_cast<const float*>(place);
-					local = { floats[0], floats[1], floats[2] };
-				} else {
-					const auto* halves = reinterpret_cast<const std::uint16_t*>(place);
-					local = { FromHalf(halves[0]), FromHalf(halves[1]), FromHalf(halves[2]) };
-				}
-				a_take(a_shape.world * local);
+				float xyz[3];
+				std::memcpy(xyz, place, sizeof(xyz));
+				a_take(a_shape.world * RE::NiPoint3{ xyz[0], xyz[1], xyz[2] });
 			}
-			return true;
+			a_count = count;
 		}
 
 		// the spheres a shape is drawn within, a skinned one's from its bones: every bone knows the sphere of the
@@ -254,16 +253,26 @@ namespace Scene
 		}
 	}
 
-	std::vector<RE::NiPoint3> Outline(RE::NiAVObject& a_model)
+	std::vector<RE::NiPoint3> Outline(RE::NiAVObject& a_model, std::string* a_told)
 	{
 		const auto axes = Camera();
 		const auto from = a_model.world.translate;
 		std::vector<RE::NiPoint3> points;
+		std::uint32_t byVertices = 0, vertices = 0;
+		std::map<std::string, std::uint32_t> bySphere;
 		Reach(a_model, false, [&](RE::NiAVObject& a_shape) {
 			const bool skinned = a_shape.AsGeometry()->GetGeometryRuntimeData().skinInstance != nullptr;
-			if (!skinned && EachVertex(a_shape, [&](const RE::NiPoint3& a_point) { points.push_back(a_point - from); })) {
+			const char* why = "skinned";
+			std::uint32_t count = 0;
+			if (!skinned) {
+				ReadVertices(a_shape, [&](const RE::NiPoint3& a_point) { points.push_back(a_point - from); }, why, count);
+			}
+			if (count > 0) {
+				++byVertices;
+				vertices += count;
 				return;
 			}
+			++bySphere[why];
 			// eight points round each sphere, so it keeps its size whichever way the model turns
 			EachSphere(a_shape, [&](const RE::NiPoint3& a_center, float a_radius, const char*) {
 				const float slant = std::numbers::sqrt2_v<float> / 2.0F;
@@ -273,6 +282,12 @@ namespace Scene
 				}
 			});
 		});
+		if (a_told) {
+			*a_told = std::format("{} shapes by their {} vertices (three floats each)", byVertices, vertices);
+			for (const auto& [why, shapes] : bySphere) {
+				*a_told += std::format(", {} by a sphere ({})", shapes, why);
+			}
+		}
 		return points;
 	}
 

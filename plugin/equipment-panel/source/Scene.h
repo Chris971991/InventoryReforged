@@ -74,8 +74,9 @@ namespace Scene
 
 	// The points that show the outline of a drawn model, from its place, in the world: the vertices of shapes that
 	// keep a copy of them, the edges of the spheres of the rest along the camera. A sword is a sphere as wide as it is
-	// long, its vertices tell how thin it is and which way it lies. The model has to be updated first
-	std::vector<RE::NiPoint3> Outline(RE::NiAVObject& a_model);
+	// long, its vertices tell how thin it is and which way it lies. A vertex's position is read as the engine keeps and
+	// draws it, three floats. The model has to be updated first. a_told, for the log: how each shape was read
+	std::vector<RE::NiPoint3> Outline(RE::NiAVObject& a_model, std::string* a_told = nullptr);
 
 	void Add(RE::NiAVObject& a_model, const Box& a_box, Layer a_layer = Layer::kPanel);
 	void Remove(RE::NiAVObject& a_model);

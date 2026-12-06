@@ -725,6 +725,8 @@ namespace ItemView
 			RE::NiMatrix3 setTurn;
 			std::uint32_t measures = 0;
 			std::size_t told = kTurns;
+			// for the log: how its shapes were read
+			std::string read = "its bound sphere";
 		};
 		std::vector<Fitted> fitted;
 
@@ -826,7 +828,7 @@ namespace ItemView
 			fit.setScale = fit.gameScale;
 			fit.setTurn = fit.gameTurn;
 			const auto axes = Scene::Camera();
-			const auto points = fit.measures <= kMeasuresMost ? Scene::Outline(a_model) : std::vector<RE::NiPoint3>{};
+			const auto points = fit.measures <= kMeasuresMost ? Scene::Outline(a_model, &fit.read) : std::vector<RE::NiPoint3>{};
 			if (points.empty()) {
 				// a sphere looks the same whichever way it turns
 				const float across = 2.0F * a_model.worldBound.radius;
@@ -955,10 +957,10 @@ namespace ItemView
 			const std::size_t picked = stood ? kTurns + 1 : best;
 			if (known->told != picked) {
 				known->told = picked;
-				logger::info("model fit: {} seen {:.1f} x {:.1f} at the game's size and turn, room {:.1f} x {:.1f}, {}, {:.2f} times the game's size", known->name,
-					known->seen[0].wide, known->seen[0].high, roomWide, roomHigh,
+				logger::info("model fit: {} {:08X} seen {:.1f} x {:.1f} at the game's size and turn, room {:.1f} x {:.1f}, {}, {:.2f} times the game's size{}; measured by {}", known->name,
+					base ? base->GetFormID() : 0, known->seen[0].wide, known->seen[0].high, roomWide, roomHigh,
 					stood ? std::format("stood up, {:.1f} x {:.1f}", seen.wide, seen.high) : std::format("turned {:.0f} degrees", TurnOf(best) * 180.0F / std::numbers::pi_v<float>),
-					grow);
+					grow, grow >= kGrowMost ? " (the most it grows)" : "", known->read);
 			}
 		}
 	}

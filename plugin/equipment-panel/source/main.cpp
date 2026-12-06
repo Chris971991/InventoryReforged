@@ -1316,13 +1316,17 @@ namespace
 	};
 
 	// A shop and a gift draw their 3D themselves and have no frame of the panel's above, their slots' effect art gets the
-	// game's clock here before the menu draws
+	// game's clock here before the menu draws, and the item's model is fitted to the room its window gave it
+	// (PlacePreview), as in the other item menus. Until Dovakarn's round 28 only the panel's frame fitted it: a shop's
+	// window moved the model and scaled it by its room but left it at the game's own turn, so a circlet lying flat stood
+	// edge on, a sliver about 25 x 5 pixels at 960x540
 	template <class Menu>
 	struct SlotClock
 	{
 		static void thunk(RE::IMenu* a_menu)
 		{
 			ItemView::Animate();
+			ItemView::FitPreview();
 			original(a_menu);
 		}
 
@@ -1519,6 +1523,10 @@ namespace
 				Scene::Uncover();
 				Motion::MenuClosed();
 				// the window of a chest or a shop moved the game's model of the item into it, the next menu finds it home
+				ItemView::RestorePreview();
+			}
+			// a gift's window moves and sizes the game's model too, the next menu finds it home
+			if (a_event->menuName == RE::GiftMenu::MENU_NAME) {
 				ItemView::RestorePreview();
 			}
 			const bool follower = a_event->menuName == RE::ContainerMenu::MENU_NAME && Subject::Trading();
