@@ -1264,6 +1264,11 @@ namespace
 				if (!Subject::Other()) {
 					Profile::MenuFrame();
 					IR_FRAME_DRAWN(a_menu);
+					// A plain chest has no panel, but its window still gives the item's model a room (PlacePreview). This
+					// way out came before the fit until 22/12/2026 (Dovakarn), so a chest kept the model at the size of the
+					// room it was loaded for: a steel sword stood from the magicka bar over it to the "Swing" figure of the
+					// card under it
+					ItemView::FitPreview();
 					original(a_menu);
 					Eyes::Display();
 					return;

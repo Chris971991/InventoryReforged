@@ -657,50 +657,10 @@ namespace ItemView
 		return nullptr;
 	}
 
-	// The game keeps two places and two sizes for its preview. itemPos and itemScale are where a model rests,
-	// itemPosCopy and itemScaleCopy are where it is right now. While the game zooms a model in or out
-	// it counts the second pair from the first one every frame, at rest it leaves both alone
-	void PlacePreview(float a_centerX, float a_centerY, float a_size, float a_roomHigh, float a_roomWide)
-	{
-		auto* preview = RE::Inventory3DManager::GetSingleton();
-		if (!gamePlace) {
-			gamePlace = { preview->itemPos, preview->itemScale };
-		}
-		const auto place = Scene::Point(a_centerX, a_centerY);
-		const float scale = gamePlace->scale * a_size / kPreviewShareAtGameScale;
-
-		if (AtRest(*preview)) {
-			// the game reads the place when it puts a model up, a model that's already up has to be moved along
-			for (const auto& loaded : preview->GetRuntimeData().loadedModels) {
-				if (loaded.spModel) {
-					RE::NiUpdateData update;
-					loaded.spModel->local.translate += place - preview->itemPos;
-					loaded.spModel->Update(update);
-				}
-			}
-			preview->itemPosCopy = place;
-			preview->itemScaleCopy = scale;
-		}
-		preview->itemPos = place;
-		preview->itemScale = scale;
-		previewRoom = Room{ a_roomWide, a_roomHigh, place };
-	}
-
 	namespace
 	{
-		// what is seen of a model fills this much of its room, and grows at most this many times the game's size
-		constexpr float kFill = 0.92F;
-		constexpr float kGrowMost = 3.0F;
-		// A long model turns around the line of sight until it lies flat along the room, when it comes out this much
-		// bigger so. Only one this many times longer than thick at some turn: boots on their side looked wrong, a sword
-		// lying down doesn't. Flat, not the turn that makes it biggest: a dagger a little aslant in a room with height
-		// to spare came out bigger and looked dropped. The turns tried go round half a circle, the other half looks the same
-		constexpr float kLayGain = 1.15F;
-		constexpr float kLong = 2.0F;
+		// how many turns round half a circle the fit tries on a model
 		constexpr std::size_t kTurns = 36;
-		// a model something else keeps turning (a preview mod) is no longer measured again, its sphere fits it
-		constexpr std::uint32_t kMeasuresMost = 6;
-		constexpr float kSameTurn = 0.0001F;
 
 		// what is seen of a model at one turn, at the game's size: how wide and high, and its middle from the model's place
 		struct Seen
@@ -729,6 +689,69 @@ namespace ItemView
 			std::string read = "its bound sphere";
 		};
 		std::vector<Fitted> fitted;
+
+		// The game's own step that puts a loaded model up: its size from itemScaleCopy, its bound's radius and its file's
+		// marker, then its bound's middle at itemPosCopy (1.6.1170 0x140928450, called as a model is attached and as it zooms)
+		void PutUp(RE::Inventory3DManager& a_preview, RE::LoadedInventoryModel& a_loaded)
+		{
+			using Step = void(RE::Inventory3DManager*, RE::NiPointer<RE::NiAVObject>*, float);
+			static const REL::Relocation<Step> step{ REL::ID(51773) };
+			step(&a_preview, &a_loaded.spModel, a_loaded.boundRadius);
+		}
+	}
+
+	// The game keeps two places and two sizes for its preview. itemPos and itemScale are where a model rests,
+	// itemPosCopy and itemScaleCopy are where it is right now. While the game zooms a model in or out
+	// it counts the second pair from the first one every frame, at rest it leaves both alone
+	void PlacePreview(float a_centerX, float a_centerY, float a_size, float a_roomHigh, float a_roomWide)
+	{
+		auto* preview = RE::Inventory3DManager::GetSingleton();
+		if (!gamePlace) {
+			gamePlace = { preview->itemPos, preview->itemScale };
+		}
+		const auto place = Scene::Point(a_centerX, a_centerY);
+		const float scale = gamePlace->scale * a_size / kPreviewShareAtGameScale;
+
+		if (AtRest(*preview)) {
+			const auto from = preview->itemPos;
+			preview->itemPosCopy = place;
+			preview->itemScaleCopy = scale;
+			// The game reads the place and the size when it puts a model up, a model that's already up has to be brought
+			// along. One the fit holds is moved, the fit sizes it by its room. Any other is put up again by the game's own
+			// step: moved alone it kept the size of the room before, and a window says its room twice, as the row is taken
+			// and again when the row's card has its height (Dovakarn, 22/12/2026: the crafting menu, which has no fit)
+			for (auto& loaded : preview->GetRuntimeData().loadedModels) {
+				if (!loaded.spModel) {
+					continue;
+				}
+				if (std::ranges::none_of(fitted, [&](const Fitted& a_fitted) { return a_fitted.model == loaded.spModel.get(); })) {
+					PutUp(*preview, loaded);
+					continue;
+				}
+				RE::NiUpdateData update;
+				loaded.spModel->local.translate += place - from;
+				loaded.spModel->Update(update);
+			}
+		}
+		preview->itemPos = place;
+		preview->itemScale = scale;
+		previewRoom = Room{ a_roomWide, a_roomHigh, place };
+	}
+
+	namespace
+	{
+		// what is seen of a model fills this much of its room, and grows at most this many times the game's size
+		constexpr float kFill = 0.92F;
+		constexpr float kGrowMost = 3.0F;
+		// A long model turns around the line of sight until it lies flat along the room, when it comes out this much
+		// bigger so. Only one this many times longer than thick at some turn: boots on their side looked wrong, a sword
+		// lying down doesn't. Flat, not the turn that makes it biggest: a dagger a little aslant in a room with height
+		// to spare came out bigger and looked dropped. The turns tried go round half a circle, the other half looks the same
+		constexpr float kLayGain = 1.15F;
+		constexpr float kLong = 2.0F;
+		// a model something else keeps turning (a preview mod) is no longer measured again, its sphere fits it
+		constexpr std::uint32_t kMeasuresMost = 6;
+		constexpr float kSameTurn = 0.0001F;
 
 		float TurnOf(std::size_t a_step)
 		{

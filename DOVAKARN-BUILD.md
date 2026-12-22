@@ -39,6 +39,12 @@ which then needs `SKSEMenuFramework.h`, see Build), except the doll's pose, whic
   of its live particles are gathered and it is fitted again to their core (the 10th to 90th percentile each way, 1.05
   of the square, every shape at most 2.4 times the square; a growth outside 0.5 to 3 is a bad measure and not made;
   ribbon systems, `BSStripParticleSystem`, are left out). The log says both measures (`effect art ...`).
+- **An item's model stays in its room in a chest and at a crafting bench** (`main.cpp` `MenuDisplay`, `ItemView.cpp`
+  `PlacePreview`, `PutUp`), in every build: a chest's frame now fits the model to the room its window gave it, as the
+  inventory, the shops and the gift menu do. The frame of a container with no follower in it returned before the fit. The
+  crafting menu has no frame of the panel's: a model already up when the window says its room again (the row's card came
+  taller than the one before) is put up again by the game's own step (id 51773), so its size follows the room as well as
+  its place; it was only moved, and kept the size of the room before. A model the fit holds is moved as before.
 - **Where each resistance comes from** (`Stats.cpp` `FillResists`; `main.cpp` `Resists`), in every build: a new movie
   call `Resists()` answers `{ cap, rows: [{ key, total, sources: [{ name, kind, value, left }] }] }` for the six
   resistances of the one the panel shows (magic, fire, frost, shock, poison, disease, the order of the character
