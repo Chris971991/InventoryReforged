@@ -338,6 +338,64 @@ namespace WornView
 		return fitted;
 	}
 
+	void FitLong(RE::NiAVObject& a_model, const RE::NiMatrix3& a_facing, float a_centerX, float a_centerY, float a_size)
+	{
+		// the turns tried go round half a circle, five degrees apart, the other half looks the same
+		constexpr int kTurns = 36;
+		// how much longer than thick a model is at some turn before it leans
+		constexpr float kLong = 2.0F;
+
+		RE::NiUpdateData update;
+		const float start = a_model.local.scale;
+		a_model.local.translate = {};
+		a_model.local.rotate = a_facing;
+		a_model.Update(update);
+
+		const auto axes = Scene::Camera();
+		const auto points = Scene::Outline(a_model);
+		Scene::Extent best;
+		RE::NiMatrix3 facing = a_facing;
+		bool longOne = false;
+		for (int step = 0; step < kTurns && !points.empty(); ++step) {
+			const auto turn = Scene::About(axes.look, std::numbers::pi_v<float> * static_cast<float>(step) / static_cast<float>(kTurns));
+			float left = std::numeric_limits<float>::max(), right = -left, low = left, high = -left;
+			for (const auto& point : points) {
+				const auto turned = turn * point;
+				const float across = turned.Dot(axes.right);
+				const float along = turned.Dot(axes.up);
+				left = std::min(left, across);
+				right = std::max(right, across);
+				low = std::min(low, along);
+				high = std::max(high, along);
+			}
+			const float wide = right - left;
+			const float tall = high - low;
+			const float thick = std::min(wide, tall);
+			longOne = longOne || (thick > 0.0F && std::max(wide, tall) >= kLong * thick);
+			// the turn that leaves the longest side shortest fills a square the most: a thin thing's corner to corner.
+			// Of the two corners the first wins unless the other is plainly better, so every blade leans the same way
+			if (!best.found || std::max(wide, tall) < std::max(best.wide, best.high) * 0.99F) {
+				best.found = true;
+				best.wide = wide;
+				best.high = tall;
+				best.middle = axes.right * ((left + right) / 2.0F) + axes.up * ((low + high) / 2.0F);
+				facing = turn * a_facing;
+			}
+		}
+		const float longest = std::max(best.wide, best.high);
+		if (!longOne || !std::isfinite(longest) || longest <= 0.0F) {
+			FitAround(a_model, a_facing, a_centerX, a_centerY, a_size);
+			return;
+		}
+		logger::info("slot fit: {} leans, {:.1f} x {:.1f} seen of it at the game's size, in a square of {:.1f}", a_model.name.c_str(), best.wide, best.high, Scene::Length(a_size));
+		const float deep = (a_model.worldBound.center - a_model.world.translate).Dot(axes.look);
+		const float grow = kFill * Scene::Length(a_size) / longest;
+		a_model.local.rotate = facing;
+		a_model.local.scale = start * grow;
+		a_model.local.translate = Scene::Point(a_centerX, a_centerY) - (best.middle + axes.look * deep) * grow;
+		a_model.Update(update);
+	}
+
 	void Fit(RE::NiAVObject& a_model, float a_centerX, float a_centerY, float a_size, float a_degrees)
 	{
 		FitAround(a_model, FacingCamera(a_degrees), a_centerX, a_centerY, a_size);

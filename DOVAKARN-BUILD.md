@@ -45,6 +45,10 @@ which then needs `SKSEMenuFramework.h`, see Build), except the doll's pose, whic
   crafting menu has no frame of the panel's: a model already up when the window says its room again (the row's card came
   taller than the one before) is put up again by the game's own step (id 51773), so its size follows the room as well as
   its place; it was only moved, and kept the size of the room before. A model the fit holds is moved as before.
+- **A weapon, an arrow or a torch in a slot runs from corner to corner** (`WornView.cpp` `FitLong`, `ItemView.cpp` `Build`),
+  in every build: a model at least twice as long as it is thick is turned about the line of sight to the turn that fills the
+  square the most and is sized by its vertices (as the preview's fit measures). It stood upright as its file's menu marker
+  turns it, sized by a sphere: a sword was a thin dark line up the middle of its slot. The log says `slot fit: ... leans`.
 - **Where each resistance comes from** (`Stats.cpp` `FillResists`; `main.cpp` `Resists`), in every build: a new movie
   call `Resists()` answers `{ cap, rows: [{ key, total, sources: [{ name, kind, value, left }] }] }` for the six
   resistances of the one the panel shows (magic, fire, frost, shock, poison, disease, the order of the character

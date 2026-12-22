@@ -19,4 +19,9 @@ namespace WornView
 		float scale = 1.0F;
 	};
 	Fitted FitAround(RE::NiAVObject& a_model, const RE::NiMatrix3& a_facing, float a_centerX, float a_centerY, float a_size);
+
+	// A weapon or an arrow in a square slot: a long one runs from corner to corner and is sized by what is seen of it.
+	// Upright, as its file's menu marker turns it, a sword was a thin dark line in the middle of its slot (Dovakarn, 22/12/2026).
+	// One that is no longer than it is wide is fitted as FitAround does
+	void FitLong(RE::NiAVObject& a_model, const RE::NiMatrix3& a_facing, float a_centerX, float a_centerY, float a_size);
 }

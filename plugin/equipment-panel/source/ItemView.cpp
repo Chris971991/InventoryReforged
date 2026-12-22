@@ -625,7 +625,12 @@ namespace ItemView
 				RE::NiMatrix3 facing;
 				if (auto model = Ground(*form, facing)) {
 					const Profile::Timer timer{ fitting };
-					WornView::FitAround(*model, facing, slot.centerX, slot.centerY, slot.size);
+					// (a hand's and the quiver's: corner to corner of the square, not a line up its middle)
+					if (form->Is(RE::FormType::Weapon) || form->Is(RE::FormType::Ammo) || form->Is(RE::FormType::Light)) {
+						WornView::FitLong(*model, facing, slot.centerX, slot.centerY, slot.size);
+					} else {
+						WornView::FitAround(*model, facing, slot.centerX, slot.centerY, slot.size);
+					}
 					a_shown.model = model;
 					a_shown.asWorn = false;
 					a_shown.clocked = DisplayObject(*form) != nullptr;
